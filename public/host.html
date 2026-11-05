@@ -2880,8 +2880,8 @@
             continue;
           }
 
-          // 2. Detecção inteligente de micro-pausa na respiração (350ms):
-          // Só despacha rápido se a última palavra fechar um pensamento completo (nunca corta em "sobre...", "para...", "uma...")
+          // 2. Detecção de pausa natural na fala (1200ms):
+          // Só despacha se houver oração consistente (>= 6 palavras completas) para nunca picotar frases
           if (this.pauseDebounceTimer) clearTimeout(this.pauseDebounceTimer);
           if (this.fallbackFlushTimer) clearTimeout(this.fallbackFlushTimer);
 
@@ -2890,13 +2890,13 @@
             if (this.sessionFinalizedIndices.has(targetIdx)) return;
             const curPending = this.ledger.pending(targetIdx);
 
-            if (curPending.length >= 3 && this.isCompleteWord(curPending[curPending.length - 1])) {
+            if (curPending.length >= 6 && this.isCompleteWord(curPending[curPending.length - 1])) {
               this.ledger.commit(targetIdx,curPending.length);
               this.lastPendingWords = [];
               this.commitClause(curPending.join(' '));
               this.updateInterim('');
             }
-          }, 350);
+          }, 1200);
 
           // 3. Fallback de segurança (700ms de silêncio real):
           // Se o orador realmente parou de falar mesmo após uma palavra curta/pendente, despacha para nunca reter palavras

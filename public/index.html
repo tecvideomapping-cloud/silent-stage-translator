@@ -586,16 +586,19 @@
             if (data.seqId && data.seqId > lastReceivedSeqId) {
               lastReceivedSeqId = data.seqId;
             }
-            // Legenda original
-            renderSubtitle(data.text, data.isFinal, 'original',data);
+            // Legenda original: exibe exclusivamente frases formadas e confirmadas (nunca pisca parciais)
+            if (data.isFinal) {
+              renderSubtitle(data.text, true, 'original', data);
+            }
           } else if (data.type === 'subtitle_translated') {
             if (data.seqId && data.seqId > lastReceivedSeqId) {
               lastReceivedSeqId = data.seqId;
             }
             const isFinalSub = data.isFinal !== false;
-            // Legenda traduzida (exibe simultaneamente durante a fala e confirma ao fechar o trecho lógico)
-            const syncWithVoice=isPlaying&&currentChannel===data.lang&&(selectedSubtitleLang==='auto'||selectedSubtitleLang===data.lang);
-            if(!syncWithVoice||!isFinalSub)renderSubtitle(data.text, isFinalSub, data.lang,data);
+            // Legenda traduzida: exibe exclusivamente frases formadas e confirmadas
+            if (isFinalSub) {
+              const syncWithVoice=isPlaying&&currentChannel===data.lang&&(selectedSubtitleLang==='auto'||selectedSubtitleLang===data.lang);
+              if(!syncWithVoice) renderSubtitle(data.text, true, data.lang, data);
             if(isFinalSub&&(data.lang===currentChannel||data.lang===selectedSubtitleLang))document.getElementById('translationServiceStatus').hidden=true;
             // Reproduz o áudio sintetizado apenas quando o trecho lógico completo é fechado
             if (isFinalSub && currentChannel === data.lang) {
@@ -1401,22 +1404,20 @@
       if (placeholder) placeholder.classList.add('hidden');
       if (flow) flow.classList.remove('hidden');
 
-      const at=Number(metadata.recognizedAt||metadata.timestamp)||Date.now();
-      const interimLabel=document.getElementById('listenerInterimLabel');
-      if(!isFinal&&at<listenerConfirmedAt)return;
-      // 3. Escrita Simultânea Contínua (Teleprompter em Tempo Real sem saltar caixas)
-      if (isFinal) {
-        listenerConfirmedAt=Math.max(listenerConfirmedAt,at);
-        if(listenerInterimAt<=at){if (interimStream) interimStream.innerText = '';if(interimLabel)interimLabel.hidden=true;if (cursor) cursor.classList.add('hidden');}
-
-        if (confirmedStream) window.VmtCaptions.append(confirmedStream,cleanText,{...metadata,lang});
-      } else {
-        listenerInterimAt=at;if(interimLabel)interimLabel.hidden=lang==='original';
-        if (interimStream) {
-          interimStream.innerText = cleanText;
-        }
-        if (cursor) cursor.classList.remove('hidden');
+      // 3. Exibe exclusivamente frases completas e legíveis (sem palavras instáveis piscando)
+      if (!isFinal) {
+        return;
       }
+
+      if (interimStream) interimStream.innerText = '';
+      if (cursor) cursor.classList.add('hidden');
+      const interimLabel=document.getElementById('listenerInterimLabel');
+      if (interimLabel) interimLabel.hidden = true;
+
+      const at=Number(metadata.recognizedAt||metadata.timestamp)||Date.now();
+      listenerConfirmedAt=Math.max(listenerConfirmedAt,at);
+
+      if (confirmedStream) window.VmtCaptions.append(confirmedStream,cleanText,{...metadata,lang});
       box.scrollTop = box.scrollHeight;
     }
 
