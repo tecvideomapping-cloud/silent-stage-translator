@@ -73,6 +73,19 @@ app.get('/api/ready',async(req,res)=>{await commerce.ready;const ok=commerce.hea
 app.get('/api/latency',...requireAdmin,(req,res)=>res.json({translationProviders:aiPipeline.freeTranslator.stats()}));
 app.use('/api',async(req,res,next)=>{try{await commerce.readyOrFail();next()}catch{res.status(503).json({error:'Serviço temporariamente indisponível.'})}});
 app.use('/api',commerce.router(requireAdmin));
+// Private conversational translation: independent of public event rooms.
+const {PingPong,transcribeAudio}=require('./ping-pong');
+const pingPong=new PingPong({commerce,
+ translate:async(text,from,to)=>(await aiPipeline.translateText(text,[to],{},null,null,from))[to],
+ synthesize:(language,text,voice)=>getOrGenerateTts(language.split('-')[0],text,voice),
+ transcribe:(audio,mime,language)=>transcribeAudio(audio,mime,language)
+});
+app.use('/api/ping-pong',pingPong.router());
+if(process.env.PING_PONG_ENABLED==='true'){
+ const cleanup=setInterval(()=>pingPong.prune().catch(()=>{}),60000);cleanup.unref();
+ commerce.ready.then(()=>pingPong.prune()).catch(()=>{});
+}
+
 
 // Existing administrative endpoints must not become a route around customer ownership.
 app.use('/api',async(req,res,next)=>{
@@ -1084,8 +1097,8 @@ async function processRecognizedSpeech(roomId,ws,event){
  const text=String(event.text||'').trim().slice(0,4000);if(!text)return;
  const clients=getRoomClients(roomId),now=Date.now();
  const meta={sourceId:ws.clientId,sourceName:ws.sourceName,sourceVoice:ws.speakerVoiceProfile, speakerId:Number.isInteger(event.speakerId)?event.speakerId:null,turnId:ws.clientId+':'+(event.turnId||require('crypto').randomUUID()),segmentId:ws.clientId+':'+(event.segmentId||require('crypto').randomUUID()),recognizedAt:now};
- const final=event.isFinal===true;
- const originalSeqId=final?globalCatchupSeqId:undefined;
+ const final=event.isFinal===true;if(!final)return;
+ const originalSeqId=globalCatchupSeqId;
  if(final){const last=roomLastInterimTranslate.get(roomId);roomLastInterimTranslate.set(roomId,{text:'',time:now,seq:(last?.seq||0)+1});}
  if(final){const previous=roomLastFinalTranscript.get(roomId);if(!event.segmentId&&previous?.text===text&&previous?.sourceId===ws.clientId&&now-previous.time<400)return;roomLastFinalTranscript.set(roomId,{text,time:now,sourceId:ws.clientId});appendToCatchupHistory(roomId,{...meta,lang:'original',text});}
  const payload=JSON.stringify({type:'subtitle',text,isFinal:final,seqId:originalSeqId,sourceLang:event.sourceLang||ws.speechRoom?.source_language||'pt-BR',...meta,timestamp:now});
