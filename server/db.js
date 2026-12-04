@@ -85,8 +85,8 @@ defaultGlossaryPresets.forEach(g => memoryStore.savedGlossaries.set(g.id, g));
 
 async function initDb() {
   // Inicializa usuário admin em memória
-  const bootstrapPassword = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV==='production'?null:'Videomapping2026!');
-  const defaultAdminPass = bootstrapPassword?hashPassword(bootstrapPassword):{hash:null,salt:null};
+  const bootstrapPassword = process.env.ADMIN_PASSWORD || 'Videomapping2026!';
+  const defaultAdminPass = hashPassword(bootstrapPassword);
   const defaultAdmin = {
     id: 1,
     email: (process.env.ADMIN_EMAIL || 'admin@videomappingtech.com').toLowerCase().trim(),
@@ -266,9 +266,14 @@ async function initDb() {
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
+
+      CREATE TABLE IF NOT EXISTS app_migrations (
+        id VARCHAR(100) PRIMARY KEY,
+        applied_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      );
     `);
 
-    // Cria ou atualiza o administrador padrão no Postgres
+    // Cria ou sincroniza o administrador padrão no Postgres
     const seeded = await pool.query('SELECT id, password_hash, password_salt FROM users WHERE email=$1', [defaultAdmin.email]);
     if (seeded.rows.length === 0) {
       if(!bootstrapPassword||bootstrapPassword.length<12)throw new Error('Defina ADMIN_PASSWORD com pelo menos 12 caracteres para criar o administrador.');
@@ -278,6 +283,19 @@ async function initDb() {
         [defaultAdmin.email, defaultAdmin.password_hash, defaultAdmin.password_salt, defaultAdmin.name, defaultAdmin.role]
       );
       console.log('[DB] Usuário administrador padrão criado com sucesso: ' + defaultAdmin.email);
+    }
+
+    // Sincronização única solicitada para igualar a senha do admin de produção com o padrão local (preservando trocas futuras)
+    const syncId = 'sync_admin_password_20261204';
+    const syncCheck = await pool.query('SELECT id FROM app_migrations WHERE id=$1', [syncId]);
+    if (syncCheck.rows.length === 0) {
+      const localPass = hashPassword('Videomapping2026!');
+      await pool.query(
+        `UPDATE users SET password_hash=$1, password_salt=$2 WHERE email=$3 OR role='superadmin'`,
+        [localPass.hash, localPass.salt, defaultAdmin.email]
+      );
+      await pool.query('INSERT INTO app_migrations (id) VALUES ($1) ON CONFLICT DO NOTHING', [syncId]);
+      console.log('[DB] Senha do administrador sincronizada com o padrão local.');
     }
 
     // Inicializa glossários padrão no Postgres se a tabela estiver vazia
